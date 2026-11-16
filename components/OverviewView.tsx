@@ -7,8 +7,9 @@ import { getAnalytics } from "@/lib/analytics";
 import { fmtDateTime, fmtNum, timeAgo } from "@/lib/format";
 
 /** Overview body shared by the admin app (basePath "") and the public client view (basePath "/<slug>"). */
-export default async function OverviewView({ isAdmin, basePath = "", hideSubmissionDate = false, hideStatus = false, hideAnalytics = false, hideChart = false, hideTodayCard = false, hideLastSubmissionCard = false }: {
+export default async function OverviewView({ isAdmin, basePath = "", hideSubmissionDate = false, hideStatus = false, hideAnalytics = false, hideChart = false, hideTodayCard = false, hideLastSubmissionCard = false, hideUniqueEmailCard = false }: {
   isAdmin: boolean; basePath?: string;
+  hideUniqueEmailCard?: boolean; // CLIENT-HIDE: restore by removing hideUniqueEmailCard
   hideTodayCard?: boolean; // CLIENT-HIDE: restore by removing hideTodayCard
   hideLastSubmissionCard?: boolean; // CLIENT-HIDE: restore by removing hideLastSubmissionCard
   hideChart?: boolean; // CLIENT-HIDE: restore by removing hideChart
@@ -32,10 +33,14 @@ export default async function OverviewView({ isAdmin, basePath = "", hideSubmiss
       />
 
       {/* CLIENT-HIDE: restore by removing hideTodayCard / hideLastSubmissionCard (4-column grid when both cards are hidden) */}
-      <div className={`grid gap-4 sm:grid-cols-2 ${hideTodayCard && hideLastSubmissionCard ? "xl:grid-cols-4" : "xl:grid-cols-3 2xl:grid-cols-6"}`}>
+      {/* CLIENT-HIDE: restore by removing hideUniqueEmailCard (3-column grid once Today, Last submission and Unique email cards are all hidden) */}
+      <div className={`grid gap-4 sm:grid-cols-2 ${hideTodayCard && hideLastSubmissionCard ? (hideUniqueEmailCard ? "xl:grid-cols-3" : "xl:grid-cols-4") : "xl:grid-cols-3 2xl:grid-cols-6"}`}>
         <StatCard label="Total submissions" value={fmtNum(stats.total)} icon={Inbox} hint={hideStatus ? undefined /* CLIENT-HIDE: restore by removing hideStatus */ : `${fmtNum(stats.pending)} awaiting review`} />
+        {/* CLIENT-HIDE: restore by removing hideUniqueEmailCard */}
+        {!hideUniqueEmailCard && (
         <StatCard label="Unique email IDs" value={fmtNum(stats.uniqueEmails)} icon={Mail} tone="violet"
           hint={stats.total ? `${fmtNum(stats.total - stats.uniqueEmails)} repeat submissions` : "—"} />
+        )}
         <StatCard label="Screenshots uploaded" value={fmtNum(stats.screenshots)} icon={Images} tone="sky" />
         {/* CLIENT-HIDE: restore by removing hideTodayCard */}
         {!hideTodayCard && <StatCard label="Today" value={fmtNum(stats.today)} icon={CalendarCheck} tone="emerald" hint="Since midnight IST" />}

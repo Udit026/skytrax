@@ -78,3 +78,42 @@ export function csvResponse(req: Request, { filesBase, headers = {} }: Opts) {
     },
   });
 }
+
+/** Day-wise summary: everything up to and including this date (IST) is one combined "Day 1" row; Day 2 is the next date. */
+const SUMMARY_DAY1_END = "2026-11-11";
+
+/**
+ * Day-wise summary CSV: one row per calendar day (IST) from the first to the last submission, with a running total.
+ * Only the from/to dates apply; search and status are ignored so the totals are always complete.
+ * Days without submissions are listed as 0. The combined Day 1 row shows the full date range it covers.
+ */
+export async function dailySummaryResponse(req: Request) {
+  const { from, to } = parseFilters(new URL(req.url).searchParams);
+  const { sql, params } = buildWhere({ from, to });
+  const day1End = `$${params.push(SUMMARY_DAY1_END)}::date`;
+  const rows = await q<{ label: string; total: string; cumulative: string }>(
+    `WITH d AS (
+       SELECT (s.created_at AT TIME ZONE '${TZ}')::date AS day, count(*) AS n
+         FROM survey_submissions s ${sql} GROUP BY 1
+     ), days AS (
+       SELECT g.day::date AS day, greatest(g.day::date, ${day1End}) AS bucket, coalesce(d.n, 0) AS n
+         FROM generate_series((SELECT min(day) FROM d)::timestamp, (SELECT max(day) FROM d)::timestamp, interval '1 day') AS g(day)
+         LEFT JOIN d ON d.day = g.day::date)
+     SELECT CASE WHEN min(day) = max(day) THEN '' ELSE to_char(min(day), 'DD Mon YYYY') || ' to ' END || to_char(max(day), 'DD Mon YYYY') AS label,
+            sum(n) AS total, sum(sum(n)) OVER (ORDER BY bucket) AS cumulative
+       FROM days GROUP BY bucket ORDER BY bucket`,
+    params,
+  );
+  const lines = [
+    ["Date", "Total surveys collected", "Cumulative surveys"],
+    ...rows.map((r, i) => [`Day ${i + 1} (${r.label})`, r.total, r.cumulative]),
+  ];
+  const stamp = new Date().toISOString().slice(0, 10);
+  return new NextResponse("\uFEFF" + lines.map((l) => l.map(cell).join(",")).join("\r\n") + "\r\n", {
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="skytrax-daywise-summary-${stamp}.csv"`,
+      "Cache-Control": "no-store",
+    },
+  });
+}

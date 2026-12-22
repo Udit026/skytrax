@@ -1,7 +1,7 @@
 "use client";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { Search, X, Download, Loader2, CalendarDays, ArrowDownWideNarrow, ArrowUpNarrowWide } from "lucide-react";
+import { Search, X, Download, Loader2, CalendarDays, Sigma, ArrowDownWideNarrow, ArrowUpNarrowWide } from "lucide-react";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -69,6 +69,7 @@ export default function FilterBar({ total, apiBase = "/api", hideDownloads = fal
   }, [text]);
 
   const exportHref = `${apiBase}/export?${(() => { const n = new URLSearchParams(sp.toString()); n.delete("page"); n.delete("pageSize"); return n.toString(); })()}`;
+  const summaryHref = `${apiBase}/export/daily?${new URLSearchParams(["from", "to"].flatMap((k) => (sp.get(k) ? [[k, sp.get(k)!]] : [])))}`;
   const hasFilters = ["q", "status", "from", "to"].some((k) => sp.get(k));
   const sortAsc = sp.get("sort") === "asc";
 
@@ -114,6 +115,12 @@ export default function FilterBar({ total, apiBase = "/api", hideDownloads = fal
             <button type="button" className="btn-ghost" onClick={() => setDayOpen((v) => !v)} aria-expanded={dayOpen} title="Download the submissions of one selected date">
               <CalendarDays className="size-4" /> Export by date
             </button>
+          )}
+          {/* Signed-in dashboard only: the public client API has no day-wise summary route */}
+          {!hideDownloads && apiBase === "/api" && (
+            <a href={summaryHref} className="btn-ghost" title="CSV with total and cumulative surveys per day (uses the date range only)">
+              <Sigma className="size-4" /> Day-wise summary
+            </a>
           )}
           {!hideDownloads && (
             <a href={exportHref} className="btn-primary" title="Excel-compatible CSV of all rows matching the current filters">

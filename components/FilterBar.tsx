@@ -1,7 +1,49 @@
 "use client";
 import { useRouter, useSearchParams, usePathname } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { Search, X, Download, Loader2, ArrowDownWideNarrow, ArrowUpNarrowWide } from "lucide-react";
+import { Search, X, Download, Loader2, CalendarDays, ArrowDownWideNarrow, ArrowUpNarrowWide } from "lucide-react";
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Export every submission of one selected date (IST) as CSV. Independent of the filters above it. */
+function DayExport({ apiBase }: { apiBase: string }) {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()); // YYYY-MM-DD
+  const [day, setDay] = useState(today);
+  const [count, setCount] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
+  const valid = DAY.test(day) && day <= today;
+
+  // Show how many rows the selected date has, so nobody downloads an empty file by mistake.
+  useEffect(() => {
+    setCount(null);
+    setFailed(false);
+    if (!valid) return;
+    const ac = new AbortController();
+    fetch(`${apiBase}/submissions?from=${day}&to=${day}&pageSize=10`, { signal: ac.signal, cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error())))
+      .then((j: { total: number }) => setCount(j.total))
+      .catch(() => { if (!ac.signal.aborted) setFailed(true); });
+    return () => ac.abort();
+  }, [apiBase, day, valid]);
+
+  const ready = valid && (failed || (count ?? 0) > 0);
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-line bg-page px-3 py-2.5">
+      <label htmlFor="export-day" className="text-sm font-medium">Export one date</label>
+      <input id="export-day" type="date" className="input w-[160px]" value={day} max={today} onChange={(e) => setDay(e.target.value)} />
+      {ready
+        ? <a href={`${apiBase}/export?from=${day}&to=${day}`} className="btn-primary"><Download className="size-4" /> Download CSV</a>
+        : <button type="button" className="btn-primary" disabled><Download className="size-4" /> Download CSV</button>}
+      <span className="text-xs text-muted" aria-live="polite">
+        {!valid ? "Select a valid date"
+          : failed ? "Could not check the count, you can still download"
+          : count === null ? "Checking…"
+          : count === 0 ? "No submissions on this date"
+          : `${count.toLocaleString("en-IN")} ${count === 1 ? "submission" : "submissions"} on this date`}
+      </span>
+    </div>
+  );
+}
 
 export default function FilterBar({ total, apiBase = "/api", hideDownloads = false, hideStatus = false }: { total: number; apiBase?: string; hideDownloads?: boolean; hideStatus?: boolean /* CLIENT-HIDE: restore by removing hideStatus */ }) {
   const router = useRouter();
@@ -9,6 +51,7 @@ export default function FilterBar({ total, apiBase = "/api", hideDownloads = fal
   const sp = useSearchParams();
   const [pending, start] = useTransition();
   const [text, setText] = useState(sp.get("q") ?? "");
+  const [dayOpen, setDayOpen] = useState(false);
 
   const set = (patch: Record<string, string | null>) => {
     const n = new URLSearchParams(sp.toString());
@@ -31,7 +74,8 @@ export default function FilterBar({ total, apiBase = "/api", hideDownloads = fal
 
   return (
     <div className="card p-4">
-      <div className="flex flex-col xl:flex-row gap-3">
+      {/* With the export buttons the controls need their own row, otherwise the search box gets squeezed */}
+      <div className={`flex flex-col gap-3 ${hideDownloads ? "xl:flex-row" : ""}`}>
         <div className="flex flex-1 gap-2 min-w-0">
           <select className="input w-[140px] shrink-0" value={sp.get("field") ?? "all"} onChange={(e) => set({ field: e.target.value === "all" ? null : e.target.value })} aria-label="Search in">
             <option value="all">All fields</option>
@@ -67,12 +111,18 @@ export default function FilterBar({ total, apiBase = "/api", hideDownloads = fal
           {hasFilters && <button className="btn-ghost" onClick={() => { setText(""); set({ q: null, status: null, from: null, to: null, field: null }); }}><X className="size-4" /> Reset</button>}
           {/* CLIENT-HIDE: restore by removing hideDownloads / hideSubmissionDate */}
           {!hideDownloads && (
+            <button type="button" className="btn-ghost" onClick={() => setDayOpen((v) => !v)} aria-expanded={dayOpen} title="Download the submissions of one selected date">
+              <CalendarDays className="size-4" /> Export by date
+            </button>
+          )}
+          {!hideDownloads && (
             <a href={exportHref} className="btn-primary" title="Excel-compatible CSV of all rows matching the current filters">
               <Download className="size-4" /> Export CSV
             </a>
           )}
         </div>
       </div>
+      {!hideDownloads && dayOpen && <DayExport apiBase={apiBase} />}
       <div className="mt-3 text-xs text-muted">{total.toLocaleString("en-IN")} {total === 1 ? "submission" : "submissions"} match{total === 1 ? "es" : ""}{hasFilters ? " the current filters" : ""}</div>
     </div>
   );
